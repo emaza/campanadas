@@ -41,7 +41,7 @@ const ResultCard: React.FC<ResultCardProps> = ({ year, chimeResults, extraTaps, 
   const score = Object.keys(chimeResults).length;
   const perfect = Object.values(chimeResults).filter((r) => r === 'perfect').length;
   const text = isInvite
-    ? `🔔 Campanadas ${year}\n🍇 Ensaya las 12 uvas con el reloj de la Puerta del Sol antes de Nochevieja\n${SITE}`
+    ? `🔔 Campanadas ${year}\n🍇 Esta Nochevieja recibe el año con las uvas virtuales, te traerán la suerte.\n${SITE}`
     : buildShareText(year, chimeResults, isRehearsal);
 
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -85,7 +85,7 @@ const ResultCard: React.FC<ResultCardProps> = ({ year, chimeResults, extraTaps, 
         <h2 id="resultado-titulo" className="pr-10 font-display text-2xl font-bold">{isInvite ? 'Que no falte nadie' : isRehearsal ? 'Ensayo terminado' : `¡Feliz ${year}!`}</h2>
 
         {isInvite ? (
-          <p className="mt-3 text-lg leading-snug">Invita a los tuyos a ensayar las uvas antes de Nochevieja.</p>
+          <p className="mt-3 text-lg leading-snug">Invita a los tuyos a tomar las uvas virtuales esta Nochevieja.</p>
         ) : (
           <>
             <p className="mt-2 flex items-baseline gap-2">
