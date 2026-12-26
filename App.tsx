@@ -14,6 +14,7 @@ import { useFireworks } from './hooks/useFireworks';
 import { useWakeLock } from './hooks/useWakeLock';
 import {
   TARGET_DATE,
+  NEW_YEAR,
   CHIME_INTERVAL,
   MOUTH_OPEN_DURATION,
   PERFECT_WINDOW_MS,
@@ -23,13 +24,15 @@ import {
   RESULT_DELAY_MS,
   T_CARILLON_START,
   T_BALL_DOWN,
+  T_CELEBRATION_START,
   MESSAGE_AUTO_CLOSE_MS,
 } from './config/constants';
 import audioService from './services/audioService';
 
 declare const __APP_VERSION__: string;
 
-const YEAR = TARGET_DATE.getFullYear();
+const YEAR = NEW_YEAR;
+document.title = `Campanadas ${YEAR} · Cómete las 12 uvas`;
 
 const pad = (n: number) => n.toString().padStart(2, '0');
 
@@ -52,6 +55,8 @@ const App: React.FC = () => {
   const [grapeStatus, setGrapeStatus] = useState<Record<number, GrapeResult>>({});
   const [chimeResults, setChimeResults] = useState<Record<number, GrapeResult>>({});
   const [showResult, setShowResult] = useState(false);
+  // Al salir de un ensayo a medias: invitación a compartir, sin puntuación
+  const [showInvite, setShowInvite] = useState(false);
   const [grapeImage, setGrapeImage] = useState<string | null>(null);
 
   const mouthTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -82,6 +87,8 @@ const App: React.FC = () => {
   useEffect(() => {
     if (phase === AppPhase.COUNTDOWN || phase === AppPhase.CARILLON) resetGame();
     if (phase === AppPhase.CHIMES) playedRef.current = true;
+    // Que nada tape las campanadas
+    if (phase !== AppPhase.COUNTDOWN) setShowInvite(false);
     // Quien abre la página con el año ya empezado no ha jugado: no hay resultado que enseñar
     if (phase === AppPhase.CELEBRATION && playedRef.current) {
       const t = setTimeout(() => setShowResult(true), RESULT_DELAY_MS);
@@ -92,6 +99,7 @@ const App: React.FC = () => {
   const startRehearsal = useCallback(() => {
     audioService.init();
     resetGame();
+    setShowInvite(false);
     setIsRehearsal(true);
     setOffsetTime(TARGET_DATE.getTime() - REHEARSAL_LEAD_MS - Date.now());
   }, [resetGame]);
@@ -103,18 +111,25 @@ const App: React.FC = () => {
     setOffsetTime(0);
   }, [resetGame]);
 
+  const leaveRehearsal = useCallback(() => {
+    // Si ya había terminado, se enseña el resultado sin esperar
+    if (phase === AppPhase.CELEBRATION) return setShowResult(true);
+    endRehearsal();
+    setShowInvite(true);
+  }, [phase, endRehearsal]);
+
   // Si llegan las campanadas de verdad en mitad de un ensayo, mandan las de verdad
   useEffect(() => {
     if (!isRehearsal) return;
     const check = () => {
       const left = TARGET_DATE.getTime() - Date.now();
-      if (left <= REHEARSAL_CUTOFF_MS && left > -12 * CHIME_INTERVAL) endRehearsal();
+      if (left <= REHEARSAL_CUTOFF_MS && left > -T_CELEBRATION_START) endRehearsal();
     };
     const id = setInterval(check, 250);
     return () => clearInterval(id);
   }, [isRehearsal, endRehearsal]);
 
-  /** Come una uva. Sin número (al tocar el reloj) se come la siguiente. */
+  /** Come una uva. Sin número (al tocar el reloj) se come la iluminada o, si ya no está, la primera que quede. */
   const eat = useCallback((wanted?: number) => {
     const since = Date.now() + offsetTime - TARGET_DATE.getTime();
     const chime = Math.floor(since / CHIME_INTERVAL) + 1;
@@ -122,11 +137,11 @@ const App: React.FC = () => {
       setMessage(phase === AppPhase.QUARTERS ? '¡Quieto, que son los cuartos!' : 'Todavía no. Espera a la primera campanada.');
       return;
     }
-    if (chime > 12) return;
+    if (since >= T_CELEBRATION_START) return;
     // Puntúa una uva por campanada; las demás se pueden comer igual, pero van a destiempo
     const early = eatenChimesRef.current.has(chime);
     if (early && !wanted) return; // al tocar el reloj no se comen uvas de más sin querer
-    const n = wanted ?? [...Array(12)].map((_, i) => i + 1).find((i) => !grapeStatus[i]);
+    const n = wanted ?? [chime, ...Array.from({ length: 12 }, (_, i) => i + 1)].find((i) => !grapeStatus[i]);
     if (!n || grapeStatus[n]) return;
 
     let result: GrapeResult = 'miss';
@@ -171,6 +186,8 @@ const App: React.FC = () => {
   // Va más rápido que las campanadas: la cara suda hasta que lo alcanzan
   const isRushing = isChimes && eatenCount > chimeCount;
   const canEat = isChimes && chimeCount > 0 && eatenCount < 12 && !chimeResults[chimeCount];
+  // Si la uva iluminada sigue ahí, no se dice «espera»
+  const mustWait = !canEat && chimeCount < 12 && eatenCount < 12 && !!grapeStatus[chimeCount];
   const { days, hms } = splitCountdown(timeDiff);
   const canRehearse = !isRehearsal && phase === AppPhase.COUNTDOWN && timeDiff > REHEARSAL_CUTOFF_MS;
 
@@ -195,7 +212,7 @@ const App: React.FC = () => {
       break;
     case AppPhase.CHIMES:
       title = canEat ? '¡Come una uva!' : eatenCount === 12 ? '¡Todas dentro!' : '¡Bien!';
-      subtitle = <>{!canEat && eatenCount < 12 && 'Espera a la siguiente. '}Campanada <b className="tabular-nums">{chimeCount}</b> de 12</>;
+      subtitle = <>{mustWait && 'Espera a la siguiente. '}Campanada <b className="tabular-nums">{chimeCount}</b> de 12</>;
       break;
     case AppPhase.CELEBRATION:
       title = `¡Feliz ${YEAR}!`;
@@ -229,7 +246,7 @@ const App: React.FC = () => {
           <h1 className="font-display text-lg font-bold tracking-[0.12em] text-oro-claro">Campanadas {YEAR}</h1>
           {isRehearsal && !showResult && (
             <button
-              onClick={endRehearsal}
+              onClick={leaveRehearsal}
               className="h-10 rounded-full border border-piedra/40 bg-noche/70 px-4 font-bold text-piedra focus-visible:outline-2 focus-visible:outline-oro"
             >
               Salir del ensayo
@@ -237,7 +254,7 @@ const App: React.FC = () => {
           )}
         </header>
 
-        {/* Tocar el reloj también vale: se come la siguiente uva */}
+        {/* Tocar el reloj también vale: se come la uva iluminada */}
         <div ref={stageRef} className="zona-torre min-h-0" onClick={isChimes ? () => eat() : undefined}>
           {!grapeImage && (
             <div className="mx-auto h-full max-w-full" style={{ aspectRatio: '240 / 330' }}>
@@ -254,13 +271,14 @@ const App: React.FC = () => {
           )}
         </div>
 
-        <div className="zona-texto flex flex-col justify-center text-center" aria-live={phase === AppPhase.COUNTDOWN ? 'off' : 'polite'}>
+        <div className="zona-texto relative flex flex-col justify-center text-center" aria-live={phase === AppPhase.COUNTDOWN ? 'off' : 'polite'}>
           <p className={`font-display leading-tight font-bold ${canEat ? 'text-oro-claro' : 'text-piedra'} ${phase === AppPhase.COUNTDOWN && days > 0 ? 'text-[clamp(1.5rem,8vw,1.875rem)]' : 'text-[clamp(1.75rem,9vw,2.25rem)]'}`}>{title}</p>
           <p className="mt-1 min-h-7 text-lg text-piedra/85">{subtitle}</p>
+          <MessageOverlay message={message} duration={MESSAGE_AUTO_CLOSE_MS} onClose={closeMessage} />
         </div>
 
         <div className={`zona-uvas transition-opacity duration-700 ${phase >= AppPhase.GAP ? 'opacity-100' : 'opacity-60'}`}>
-          <GrapeGrid canEat={canEat} grapeStatus={grapeStatus} image={grapeImage} onEat={eat} />
+          <GrapeGrid current={isChimes ? chimeCount : 0} grapeStatus={grapeStatus} image={grapeImage} onEat={eat} />
         </div>
 
         <footer className="zona-pie flex flex-col items-center justify-end gap-2">
@@ -269,7 +287,7 @@ const App: React.FC = () => {
               onClick={startRehearsal}
               className="rounded-full bg-oro px-8 py-3 text-lg font-extrabold text-tinta shadow-[0_8px_30px_rgba(242,182,50,0.35)] transition hover:bg-oro-claro active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-oro-claro"
             >
-              Ensayar ahora
+              Ensayar y Compartir
             </button>
           )}
           {!canRehearse && !soundReady && phase < AppPhase.CELEBRATION && (
@@ -278,6 +296,10 @@ const App: React.FC = () => {
           <p className="text-xs text-piedra/50">v{__APP_VERSION__}</p>
         </footer>
       </div>
+
+      {showInvite && !showResult && (
+        <ResultCard year={YEAR} chimeResults={{}} extraTaps={0} isRehearsal isInvite onRetry={startRehearsal} onClose={() => setShowInvite(false)} />
+      )}
 
       {showResult && (
         <ResultCard
@@ -289,8 +311,6 @@ const App: React.FC = () => {
           onClose={isRehearsal ? endRehearsal : () => setShowResult(false)}
         />
       )}
-
-      <MessageOverlay message={message} duration={MESSAGE_AUTO_CLOSE_MS} onClose={closeMessage} />
     </div>
   );
 };
